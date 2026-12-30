@@ -23,6 +23,7 @@ Every project exposes the same targets in one root `Makefile`: `help`, `fmt`, `l
 - Add a missing target with the smallest recipe from the table. Check the tool exists (`command -v`) before using it.
 - Mixed repos: prefix per-stack targets (`go-test`, `py-test`, `ansible-lint`) and let `test` depend on them.
 - `deploy`, `clean`, and anything that deletes or pushes must require an explicit `CONFIRM=1`. Without it, print what would run and stop.
+- Deleting: the bash tool allows `rm <file>` for one file inside the project. Directories, flags, globs and chains are refused, so `clean` targets remove named build outputs only, never variables or wildcards.
 - Never echo environment values or secrets. Keep `.env` git-ignored.
 - Compose config and env files stay out of Git; never commit `.env`.
 - After editing a Makefile, run `make help` and the target you changed.

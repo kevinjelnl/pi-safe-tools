@@ -16,7 +16,6 @@ export const isSecretPath = (p: string) => p.split(/[\\/]/).some(isSecret);
 const inside = (root: string, p: string) => p === root || p.startsWith(root + path.sep);
 
 const DENY: [RegExp, string][] = [
-	[/(^|[;&|(`'"]|\b(xargs|exec)\s+)\s*rm\b/, "rm"],
 	[/\b(shred|mkfs|dd|wipefs|fdisk|sudo|su|shutdown|reboot|poweroff|halt|eval)\b/, "destructive or privileged command"],
 	[/-delete\b/, "find -delete"],
 	[/\b(chmod|chown)\b.*\s-R\b/, "recursive chmod/chown"],
@@ -54,6 +53,13 @@ export function checkPath(root: string, input: unknown): string {
 export function checkCommand(root: string, command: unknown): void {
 	if (typeof command !== "string" || !command.trim()) throw new Error("Command required");
 	for (const [re, why] of DENY) if (re.test(command)) throw new Error(`Blocked command (${why})`);
+	if (/(^|[;&|(`'"]|\b(xargs|exec)\s+)\s*rm\b/.test(command)) {
+		// rm is allowed only as one command: `rm <file>`, a single existing-or-not file inside root, never a directory.
+		const m = command.trim().match(/^rm\s+([^\s-][^\s]*)$/);
+		if (!m || /[*?[]/.test(m[1])) throw new Error("rm is allowed only as `rm <file>`: no flags, globs, chains or multiple files");
+		const abs = checkPath(root, m[1]);
+		if (existsSync(abs) && statSync(abs).isDirectory()) throw new Error("rm of a directory is blocked");
+	}
 	for (const token of command.split(/[\s;&|<>()=`'"]+/).filter(Boolean)) {
 		const segments = token.split(/[\\/]/);
 		if (segments.includes("..")) throw new Error("Parent directory traversal is not allowed");

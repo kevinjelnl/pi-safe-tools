@@ -29,11 +29,16 @@ throwsWith(() => checkPath(root, "link/file.txt")); // symlink escapes root
 throwsWith(() => checkPath(root, ""));
 
 // commands
-for (const ok of ["ls -la", "npm test", "git status", "git rm -q old.txt", "cat src/a.ts", "ls /dev/null", "echo hi > out.txt"])
+for (const ok of ["ls -la", "npm test", "git status", "git rm -q old.txt", "cat src/a.ts", "ls /dev/null", "echo hi > out.txt", "rm junk.txt"])
 	assert.doesNotThrow(() => checkCommand(root, ok), ok);
 for (const bad of [
 	"rm -rf dist",
-	"rm file.txt",
+	"rm -r src",
+	"rm a.txt b.txt",
+	"rm *.txt",
+	"rm .env",
+	"rm ../x",
+	"rm src",
 	"echo ok && rm file.txt",
 	"find . | xargs rm",
 	"sh -c 'rm file.txt'",

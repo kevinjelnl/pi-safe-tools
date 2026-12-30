@@ -1,0 +1,17 @@
+{
+  "name": "pi-safe-tools",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Guarded read/write/edit/bash tools for pi, git credential checks, and work skills.",
+  "keywords": ["pi-package"],
+  "scripts": {
+    "test": "node test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "pi": {
+    "extensions": ["./index.ts"],
+    "skills": ["./skills"]
+  }
+}

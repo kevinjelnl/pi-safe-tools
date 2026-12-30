@@ -29,11 +29,14 @@ throwsWith(() => checkPath(root, "link/file.txt")); // symlink escapes root
 throwsWith(() => checkPath(root, ""));
 
 // commands
-for (const ok of ["ls -la", "npm test", "git status", "cat src/a.ts", "ls /dev/null", "echo hi > out.txt"])
+for (const ok of ["ls -la", "npm test", "git status", "git rm -q old.txt", "cat src/a.ts", "ls /dev/null", "echo hi > out.txt"])
 	assert.doesNotThrow(() => checkCommand(root, ok), ok);
 for (const bad of [
 	"rm -rf dist",
 	"rm file.txt",
+	"echo ok && rm file.txt",
+	"find . | xargs rm",
+	"sh -c 'rm file.txt'",
 	"cd ..",
 	"cat ../x",
 	"cat /etc/hosts",
@@ -73,5 +76,10 @@ writeFileSync(path.join(repo, "cfg.txt"), ["api", "key"].join("_") + ' = "abcdef
 git("add", "-A");
 git("commit", "-qm", "x");
 throwsWith(() => checkGitSecrets(repo, "git push origin main"));
+
+// the repo is taken from `cd`, not from the session root
+writeFileSync(path.join(repo, ".env"), "X=1\n");
+throwsWith(() => checkGitSecrets(base, `cd ${repo} && git add -A && git commit -m x`));
+rmSync(path.join(repo, ".env"));
 
 console.log("git guard tests passed");

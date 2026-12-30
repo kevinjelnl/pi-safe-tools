@@ -16,7 +16,7 @@ export const isSecretPath = (p: string) => p.split(/[\\/]/).some(isSecret);
 const inside = (root: string, p: string) => p === root || p.startsWith(root + path.sep);
 
 const DENY: [RegExp, string][] = [
-	[/\brm\b/, "rm"],
+	[/(^|[;&|(`'"]|\b(xargs|exec)\s+)\s*rm\b/, "rm"],
 	[/\b(shred|mkfs|dd|wipefs|fdisk|sudo|su|shutdown|reboot|poweroff|halt|eval)\b/, "destructive or privileged command"],
 	[/-delete\b/, "find -delete"],
 	[/\b(chmod|chown)\b.*\s-R\b/, "recursive chmod/chown"],
@@ -73,7 +73,10 @@ export function checkGitSecrets(root: string, command: string): void {
 	const isCommit = /\bgit\b.*\bcommit\b/.test(command);
 	const isPush = /\bgit\b.*\bpush\b/.test(command);
 	if (!isCommit && !isPush) return;
-	const git = (args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 256 << 20 });
+	// The repo is the last `cd` target in the command, else the session root.
+	const cds = [...command.matchAll(/\bcd\s+("[^"]*"|'[^']*'|[^\s;&|]+)/g)];
+	const repo = cds.length ? path.resolve(root, cds[cds.length - 1][1].replace(/^["']|["']$/g, "")) : root;
+	const git = (args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 << 20 });
 	const lines = (text: string) => text.split(/\r?\n/);
 
 	let names: string[];
@@ -84,7 +87,7 @@ export function checkGitSecrets(root: string, command: string): void {
 		names = lines(git(["diff", "--name-only", base])).concat(untracked);
 		added = lines(git(["diff", "-U0", base])).filter((l) => l.startsWith("+") && !l.startsWith("+++"));
 		for (const f of untracked) {
-			const abs = path.join(root, f);
+			const abs = path.join(repo, f);
 			if (existsSync(abs) && statSync(abs).size < 1 << 20) added.push(...readFileSync(abs, "utf8").split("\n").map((l) => "+" + l));
 		}
 	} else {

@@ -322,3 +322,30 @@ assert.throws(() => checkCommand(root, "cat api-tokens.json"), /secret-name/);
 
 console.log("symlink and token tests passed");
 }
+{
+const base = realpathSync(mkdtempSync(path.join(tmpdir(), "rule-")));
+const repo = path.join(base, "repo");
+mkdirSync(repo);
+const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" });
+git("init", "-q");
+
+const commitWith = (name: string, body: string) => {
+	writeFileSync(path.join(repo, name), body);
+	git("add", name);
+	return () => checkGitSecrets(repo, "git commit -m x");
+};
+
+// env reads and calls are code, not credentials (fixtures built by join, so this file stays clean)
+assert.doesNotThrow(commitWith("a.py", ["self", "token"].join(".") + ' = os.getenv("MATTERMOST_BOT_TOKEN", "")\n'));
+git("reset", "-q");
+assert.doesNotThrow(commitWith("b.py", ["token", "match.group()"].join(" = ") + "\n"));
+git("reset", "-q");
+
+// a hardcoded value is still caught
+assert.throws(commitWith("c.py", ["api", "key"].join("_") + ' = "abcdefgh12345678"\n'), /token\/password assignment/);
+git("reset", "-q");
+assert.throws(commitWith("d.py", ["pass", "word"].join("") + " = hunter2hunter2\n"), /token\/password assignment/);
+
+rmSync(base, { recursive: true, force: true });
+console.log("rule tests passed");
+}

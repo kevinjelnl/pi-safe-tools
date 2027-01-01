@@ -222,7 +222,7 @@ const SECRET_CONTENT: [string, RegExp][] = [
     ["AWS access key", /\bAKIA[0-9A-Z]{16}\b/],
     ["GitHub token", /\bgh[pousr]_[A-Za-z0-9]{36,}\b/],
     ["sk- API key", /\bsk-[A-Za-z0-9_-]{20,}\b/],
-    ["token/password assignment", /\b(api[_-]?key|secret|token|passw(or)?d)\b\s*[:=]\s*["']?(?!<|\$|\{|your|example|placeholder|changeme|xxx)[^\s"']{8,}/i],
+    ["token/password assignment", /\b(api[_-]?key|secret|token|passw(or)?d)\b\s*[:=]\s*["']?(?!<|\$|\{|your|example|placeholder|changeme|xxx|[\w.]+\()[^\s"']{8,}/i],
 ];
 
 /**

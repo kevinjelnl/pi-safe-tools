@@ -21,10 +21,10 @@ function guarded(def: any, check: (params: any) => void) {
 
 export default function (pi: ExtensionAPI) {
 	const root = realpathSync(process.cwd());
-	const path = (p: any) => checkPath(root, p.path);
-	pi.registerTool(guarded(createReadToolDefinition(root), path));
-	pi.registerTool(guarded(createWriteToolDefinition(root), path));
-	pi.registerTool(guarded(createEditToolDefinition(root), path));
+	const path = (p: any, mode?: "read" | "write") => checkPath(root, p.path, mode);
+	pi.registerTool(guarded(createReadToolDefinition(root), (p) => path(p, "read")));
+	pi.registerTool(guarded(createWriteToolDefinition(root), (p) => path(p)));
+	pi.registerTool(guarded(createEditToolDefinition(root), (p) => path(p)));
 	pi.registerTool(
 		guarded(createBashToolDefinition(root), (p) => {
 			checkCommand(root, p.command);

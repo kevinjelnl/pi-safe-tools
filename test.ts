@@ -258,3 +258,36 @@ throwsWith(() => checkGitSecrets(repo, "git commit -m x"), /secret-name rule in 
 git("reset", "-q");
 
 console.log("git guard tests passed");
+{
+const base = realpathSync(mkdtempSync(path.join(tmpdir(), "walk-")));
+const vault = path.join(base, "vault");
+mkdirSync(path.join(vault, "sub"), { recursive: true });
+mkdirSync(path.join(vault, "clean"));
+writeFileSync(path.join(vault, "sub", ".env"), "X=1\n");
+writeFileSync(path.join(vault, "clean", "notes.txt"), "hi\n");
+
+const throwsWith = (fn: () => unknown, re: RegExp) => assert.throws(fn, re);
+
+// recursive or glob reads that reach the secret file are blocked, and name it
+throwsWith(() => checkCommand(vault, "grep -r FOO ."), /reaches "sub\/\.env"/);
+throwsWith(() => checkCommand(vault, "grep -r FOO"), /reaches "sub\/\.env"/);
+throwsWith(() => checkCommand(vault, "grep -r FOO sub"), /reaches "sub\/\.env"/);
+throwsWith(() => checkCommand(vault, "find . -name x"), /reaches "sub\/\.env"/);
+throwsWith(() => checkCommand(vault, "cat *"), /reaches "sub\/\.env"/);
+throwsWith(() => checkCommand(vault, "ls sub/*"), /reaches "sub\/\.env"/);
+throwsWith(() => checkCommand(vault, "git grep -r FOO ."), /reaches "sub\/\.env"/);
+
+// searches that do not reach it are allowed, including subdirectories of the project
+assert.doesNotThrow(() => checkCommand(vault, "grep -r FOO clean"));
+assert.doesNotThrow(() => checkCommand(vault, "cat clean/notes.txt"));
+assert.doesNotThrow(() => checkCommand(vault, "ls clean/*"));
+
+// explicit naming still hits the existing word check
+throwsWith(() => checkCommand(vault, "cat sub/.env"), /secret-name/);
+
+// unchanged behavior for ordinary commands
+for (const ok of ["ls -la", "cat clean/notes.txt", "grep sudo clean/notes.txt", "echo grep"])
+	assert.doesNotThrow(() => checkCommand(vault, ok), ok);
+
+console.log("walk tests passed");
+}

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -24,6 +24,9 @@ const AGENT_SESSIONS = path.join(AGENT, "sessions");
 const LOCKED = ["guard.ts", "index.ts", "test.ts"];
 const EXEC = /\b(python3?|node|perl|ruby|awk|patch|ed|nano|vim?)\b|\bgit\b[^;&|]*\b(apply|checkout|restore|stash)\b/;
 const WRITES = /(>|\btee\b|\b(rm|mv|cp|touch|mkdir|rmdir|ln|install|truncate|chmod|chown|unlink|rsync)\b|\bsed\s+-i)/;
+// Read-only commands that expand directories and globs: every secret file under what they reach is checked.
+const READS = /(?:^|[\s;&|(`])(grep|egrep|fgrep|rg|find|ls|tree|cat|head|tail|less|more|du|sed|awk)(?![\w.-])/;
+const WALK_CAP = 20000; // more entries than this: refused, name the files instead
 // Quoted text that reads as prose (spaces, no shell syntax) can skip the checks; markers keep it checked.
 const PROSE = /^[^;&|()<>{}$`=]*\s[^;&|()<>{}$`=]*$/;
 const MARKER = /[\/\\]|(^|\s)\.\w|\.env|secret|credential|token|passw/i;
@@ -55,6 +58,23 @@ function loadAllow(root: string): string[] {
 function secretSegment(rel: string, allow: string[]): string | undefined {
     if (allow.some((g) => path.matchesGlob(rel, g))) return undefined;
     return rel.split(/[\\/]/).find((seg) => SECRET_NAMES.some((re) => re.test(seg)));
+}
+
+/** The first secret-named entry under dir, relative to root. Symlinks are not followed; fails closed past WALK_CAP. */
+function secretUnder(root: string, dir: string, allow: string[]): string | undefined {
+    const stack = [dir];
+    let seen = 0;
+    while (stack.length) {
+        const d = stack.pop() as string;
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+            if (++seen > WALK_CAP) throw new Error(`blocked: "${path.relative(root, dir) || "."}" has more than ${WALK_CAP} entries: name the files explicitly`);
+            const full = path.join(d, e.name);
+            const rel = path.relative(root, full);
+            if (secretSegment(rel, allow)) return rel;
+            if (e.isDirectory()) stack.push(full);
+        }
+    }
+    return undefined;
 }
 
 /** Returns the absolute path if it is inside the project (or /tmp, or ~/.pi/agent for reads) and names no secret file; throws otherwise. */
@@ -153,6 +173,8 @@ export function checkCommand(root: string, command: unknown): void {
     const writing = WRITES.test(bare) || EXEC.test(bare);
     // The command touches the checkout: a writing command naming a locked file there is refused, whatever its path form.
     const touchesCheckout = inside(rr.writable, rr.root) || bare.includes(AGENT_WRITABLE) || words.some((w) => inside(rr.writable, resolveReal(path.resolve(root, w))));
+    const reads = READS.test(bare);
+    const walks = new Set<string>(); // directories a read command reaches through a directory argument or a glob
     for (const raw of words) {
         const word = expand(raw);
         const segments = word.split(/[\\/]/);
@@ -176,6 +198,18 @@ export function checkCommand(root: string, command: unknown): void {
             if (!inside(rr.writable, target) && WRITES.test(bare))
                 throw new Error(`blocked: "${raw}" is read-only (~/.pi/agent) and this command writes`);
         }
+        if (reads) {
+            // A glob walks its directory part; a directory argument walks itself. Plain files are already checked above.
+            const glob = abs.search(/[*?[]/);
+            const start = path.resolve(root, glob < 0 ? abs : abs.slice(0, glob).replace(/[^/]*$/, ""));
+            if (existsSync(start) && statSync(start).isDirectory()) walks.add(resolveReal(start));
+        }
+    }
+    // Recursive search or find with no directory argument searches the project root.
+    if (reads && !walks.size && /\bfind\b|(^|\s)--recursive\b|(^|\s)-[a-zA-Z]*[rR]/.test(bare)) walks.add(rr.root);
+    for (const dir of walks) {
+        const hit = secretUnder(rr.root, dir, allow);
+        if (hit) throw new Error(`blocked: recursive or glob read reaches "${hit}" under "${path.relative(rr.root, dir) || "."}": name the file explicitly`);
     }
 }
 

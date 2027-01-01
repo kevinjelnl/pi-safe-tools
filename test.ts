@@ -291,3 +291,34 @@ for (const ok of ["ls -la", "cat clean/notes.txt", "grep sudo clean/notes.txt", 
 
 console.log("walk tests passed");
 }
+{
+}
+{
+const base = realpathSync(mkdtempSync(path.join(tmpdir(), "venv-")));
+const root = path.join(base, "fsociety");
+mkdirSync(path.join(root, ".venv", "bin"), { recursive: true });
+symlinkSync("/usr/bin/python3", path.join(root, ".venv", "bin", "python"));
+
+// the venv interpreter runs, as the fsociety command does
+assert.doesNotThrow(() => checkCommand(root, "ls .venv/bin/python"));
+assert.doesNotThrow(() => checkCommand(root, "P=.venv/bin/python; $P -m unittest tests.x -v"));
+
+// narrow: a symlink named python to a non-interpreter is still refused
+symlinkSync("/etc/hostname", path.join(root, "python"));
+assert.throws(() => checkCommand(root, "cat python"), /outside the project root/);
+
+// narrow: a python-named symlink to a real secret is still refused
+symlinkSync("/etc/shadow", path.join(root, ".venv", "bin", "python3"));
+assert.throws(() => checkCommand(root, "cat .venv/bin/python3"), /outside the project root/);
+
+// false positive: code named *tokens* is not a credential
+mkdirSync(path.join(root, "node_modules", "x"), { recursive: true });
+writeFileSync(path.join(root, "node_modules", "x", "input-tokens.ts"), "");
+assert.doesNotThrow(() => checkCommand(root, "grep -r x node_modules/x"));
+
+// a real token file is still blocked
+writeFileSync(path.join(root, "api-tokens.json"), "");
+assert.throws(() => checkCommand(root, "cat api-tokens.json"), /secret-name/);
+
+console.log("symlink and token tests passed");
+}

@@ -6,7 +6,7 @@ import path from "node:path";
 // Name rules, matched per path segment. Entries in a repo's .safe-tools.json skip these (never the content scan).
 const SECRET_NAMES = [
     /^\.env(?!\.(example|sample|template)$)(\..*)?$/i,
-    /(^|[._-])(secrets?|credentials?|tokens?|passwords?|passwd)(\.[^.]+)?$/i,
+    /(^|[._-])(secrets?|credentials?|tokens?|passwords?|passwd)(\.(?!(ts|tsx|js|mjs|cjs|py|go|rs|java)$)[^.]+)?$/i,
     /\.(pem|key|p12|pfx)$/i,
     /^id_(rsa|dsa|ecdsa|ed25519)/i,
     /^\.(ssh|aws|gnupg|netrc|npmrc|pypirc|git-credentials)$/i,
@@ -184,7 +184,9 @@ export function checkCommand(root: string, command: unknown): void {
         const abs = word.startsWith("~/") ? path.join(homedir(), word.slice(2)) : word;
         // Follow symlinks before the name rules: an alias must not hide its target.
         const target = resolveReal(path.resolve(root, abs));
-        if (word !== "/dev/null" && !inside(rr.root, target) && !inside(rr.tmp, target) && !inside(rr.agent, target))
+        // A venv's python is a symlink to the system interpreter: allow that one exec path, nothing else outside.
+        const interpreter = inside(rr.root, path.resolve(root, abs)) && /^\/(usr\/(local\/)?)?bin\/python[\d.]*$/.test(target);
+        if (word !== "/dev/null" && !interpreter && !inside(rr.root, target) && !inside(rr.tmp, target) && !inside(rr.agent, target))
             throw new Error(`blocked: "${raw}" is outside the project root`);
         if (inside(rr.sessions, target)) throw new Error(`blocked: "${raw}" is agent session history (~/.pi/agent/sessions)`);
         const rel = inside(rr.root, target) ? path.relative(rr.root, target) : target;
